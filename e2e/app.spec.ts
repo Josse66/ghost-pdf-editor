@@ -157,6 +157,21 @@ test('pellizcar hace zoom solo en el documento', async ({ page }, testInfo) => {
   expect(await page.evaluate('window.visualViewport.scale')).toBe(1)
   const scroller = page.locator('[data-scroll-root]')
   expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+
+  // Recorrida la lámina hasta la derecha, lo que la rodea sigue a la vista (no se queda atrás).
+  // Arriba del todo: la pista. Se pegan solo en horizontal; en vertical se desplazan normal.
+  await scroller.evaluate((el) => el.scrollTo({ left: el.scrollWidth, top: 0 }))
+  await expect(
+    page.getByRole('main').getByText('Toca un texto del PDF y vuelve a tocarlo para reescribirlo.'),
+  ).toBeInViewport()
+  // Bajando hasta el pie de la página, sin volver a la izquierda.
+  const caption = page.getByRole('figure', { name: 'Página 1', exact: true }).locator('figcaption')
+  await caption.evaluate((el) => {
+    const root = el.closest('[data-scroll-root]')!
+    root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - 100
+  })
+  expect(await scroller.evaluate((el) => el.scrollLeft > 0)).toBe(true)
+  await expect(caption).toBeInViewport()
 })
 
 // Fase 4: exportar descarga un PDF donde el texto viejo ya no existe y el nuevo sí es texto.

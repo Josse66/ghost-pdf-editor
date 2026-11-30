@@ -27,6 +27,8 @@ export function PageList({ doc }: { doc: LoadedDocument }) {
   const [near, setNear] = useState<ReadonlySet<number>>(() => new Set([1, 2]))
   /** Ancho disponible para el contenido de una lámina, en px CSS. */
   const [available, setAvailable] = useState(Number.POSITIVE_INFINITY)
+  /** Ancho visible del visor sin su relleno: lo que se queda a la vista al recorrer una lámina ampliada. */
+  const [viewWidth, setViewWidth] = useState<number>()
 
   // Los ajustes miden la página típica (la mediana): en un PDF con tamaños mezclados, una sola
   // página apaisada no encoge todas las demás; esa página se reduce sola para caber (ver Page).
@@ -45,6 +47,7 @@ export function PageList({ doc }: { doc: LoadedDocument }) {
       const roomX = el.clientWidth - padX - PLATE_CHROME - air
       const roomY = el.clientHeight - padY - PLATE_CHROME - CAPTION
       setAvailable(roomX)
+      setViewWidth(el.clientWidth - padX)
       const width = fitScale(roomX / typicalWidth)
       setFit({ width, page: fitScale(Math.min(roomX / typicalWidth, roomY / typicalHeight)) })
     }
@@ -107,25 +110,27 @@ export function PageList({ doc }: { doc: LoadedDocument }) {
       // pan-x pan-y: un dedo desplaza (con la inercia del navegador) y el pellizco es del visor.
       className="h-full touch-pan-x touch-pan-y overflow-auto overscroll-contain px-3 py-6 outline-none sm:px-6"
     >
-      {/* Sin columna derecha, la pista de edición y el resultado de exportar van arriba de las láminas. */}
-      <EditHint className="mx-auto mb-4 lg:hidden" style={{ maxWidth: available + PLATE_CHROME }} />
-      <ExportNotice
-        touch
-        className="mx-auto mb-4 lg:hidden"
-        style={{ maxWidth: available + PLATE_CHROME }}
-      />
-      <div ref={sheetsRef} className="flex w-fit min-w-full flex-col gap-8 pb-[30vh]">
-        {doc.pages.map((info) => (
-          <Page
-            key={info.page}
-            info={info}
-            scale={scale}
-            maxWidth={manualZoom ? Number.POSITIVE_INFINITY : available}
-            near={near.has(info.page)}
-            fileName={info.page === 1 ? (fileName ?? undefined) : undefined}
-            debug={debug}
-          />
-        ))}
+      {/* Tan ancho como la lámina ampliada: así lo de arriba puede quedarse pegado al borde visible. */}
+      <div className="w-fit min-w-full">
+        {/* Sin columna derecha, la pista de edición y el resultado de exportar van arriba de las
+            láminas, pegados al borde izquierdo visible aunque se recorra una lámina con zoom. */}
+        <div className="sticky left-3 sm:left-6 lg:hidden" style={{ width: viewWidth }}>
+          <EditHint className="mb-4" />
+          <ExportNotice touch className="mb-4" />
+        </div>
+        <div ref={sheetsRef} className="flex w-fit min-w-full flex-col gap-8 pb-[30vh]">
+          {doc.pages.map((info) => (
+            <Page
+              key={info.page}
+              info={info}
+              scale={scale}
+              maxWidth={manualZoom ? Number.POSITIVE_INFINITY : available}
+              near={near.has(info.page)}
+              fileName={info.page === 1 ? (fileName ?? undefined) : undefined}
+              debug={debug}
+            />
+          ))}
+        </div>
       </div>
     </div>
   )

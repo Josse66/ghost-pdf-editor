@@ -126,9 +126,10 @@ export const Page = memo(function Page({
           )}
         </div>
       </div>
+      {/* El pie se queda pegado al borde izquierdo visible cuando la lámina ampliada se recorre. */}
       <figcaption
-        className="text-muted-foreground mt-2 flex items-baseline gap-2 text-xs"
-        style={{ maxWidth: width }}
+        className="text-muted-foreground sticky left-3 mt-2 flex w-fit items-baseline gap-2 text-xs sm:left-6"
+        style={{ maxWidth: `min(${width}px, 100vw - 5rem)` }}
       >
         <span className="guide-caps tabular text-ink-8 shrink-0">
           {t('page', { n: info.page })}
