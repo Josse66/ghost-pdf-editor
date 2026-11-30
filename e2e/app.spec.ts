@@ -309,3 +309,30 @@ test('abrir otro PDF con cambios sin exportar pregunta antes', async ({ page }, 
   // Se canceló: el documento y su cambio siguen ahí.
   await expect(page.getByRole('complementary').last()).toContainText('Sr. Ingeniero de Software')
 })
+
+// Al editar sobre un degradado, en pantalla se ve el fondo real (sin el texto viejo), no un parche
+// de un solo color; sobre fondo liso se queda el parche, que es instantáneo.
+test('sobre un degradado, el editor muestra el fondo real en lugar de un parche', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Elegir PDF' }).click()
+  await (await chooser).setFiles('test-fixtures/generated/factura-color.pdf')
+
+  await page.getByRole('button', { name: /^Editar: Texto sobre degradado/ }).dblclick()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Listo.')
+  await page.keyboard.press('Enter')
+
+  const sheet = page.getByRole('figure', { name: 'Página 1', exact: true })
+  await expect(sheet.locator('canvas[data-backdrop]')).toHaveCount(1, { timeout: 15_000 })
+  if (process.env.SHOT_DIR) {
+    const box = (await sheet.locator('canvas[data-backdrop]').boundingBox())!
+    await page.screenshot({
+      path: `${process.env.SHOT_DIR}/degradado.png`,
+      clip: { x: box.x - 20, y: box.y - 20, width: box.width + 40, height: box.height + 40 },
+    })
+  }
+})

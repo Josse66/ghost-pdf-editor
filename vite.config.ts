@@ -36,12 +36,12 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,mjs,css,html,svg,png}'],
-        globIgnores: ['**/export.worker-*.js'],
+        globIgnores: ['**/pdfium.worker-*.js'],
         navigateFallback: '/index.html',
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>
-              /\.(wasm|woff2?)$/.test(url.pathname) || url.pathname.includes('/export.worker-'),
+              /\.(wasm|woff2?)$/.test(url.pathname) || url.pathname.includes('/pdfium.worker-'),
             handler: 'CacheFirst',
             options: {
               cacheName: 'ghost-motor',

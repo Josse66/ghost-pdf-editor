@@ -1,7 +1,8 @@
-// Exportación en un hilo aparte: PDFium (wasm de ~4.6 MB) y las gemelas se descargan del propio
-// origen la primera vez que se exporta, y el visor no se congela mientras se arma el PDF.
-// El wasm se sirve desde nuestro origen: sin él, PDFium lo bajaría de un CDN externo.
+// PDFium en un hilo aparte: exportar y dibujar el fondo real de un renglón sin su texto. El motor
+// (wasm de ~4.6 MB) y las gemelas se descargan del propio origen la primera vez que se usan, y el
+// visor no se congela mientras trabaja. Sin `wasmBinary`, PDFium bajaría el wasm de un CDN externo.
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url'
+import { renderBackdrop, type Backdrop, type BackdropRequest } from '@/core/writer/backdrop'
 import { createPdfium, type Pdfium } from '@/core/writer/erase'
 import { exportPdf, type ExportReport, type ExportRequest } from '@/core/writer/export'
 import type { FontSource } from '@/core/writer/fonts'
@@ -11,10 +12,16 @@ export type ExportStage = 'engine' | 'writing'
 /** Sin red al bajar el motor (la primera exportación la necesita) o un PDF que no se pudo reescribir. */
 export type ExportFailure = 'network' | 'pdf'
 
-export type ExportReply =
-  | { type: 'stage'; stage: ExportStage }
-  | { type: 'done'; bytes: Uint8Array; report: ExportReport }
-  | { type: 'error'; failure: ExportFailure; message: string }
+/** Cada pedido lleva su número: exportar y pedir fondos pueden ir al mismo tiempo. */
+export type PdfiumJob =
+  | { id: number; type: 'export'; request: ExportRequest }
+  | { id: number; type: 'backdrop'; original: Uint8Array; request: BackdropRequest }
+
+export type PdfiumReply =
+  | { id: number; type: 'stage'; stage: ExportStage }
+  | { id: number; type: 'done'; bytes: Uint8Array; report: ExportReport }
+  | { id: number; type: 'backdrop'; backdrop: Backdrop }
+  | { id: number; type: 'error'; failure: ExportFailure; message: string }
 
 /** Un recurso del propio origen que no llegó: sin conexión o despliegue a medias. */
 class NetworkError extends Error {}
@@ -68,20 +75,27 @@ const rank = (subset: string) => {
 let pdfium: Promise<Pdfium> | null = null
 const loadPdfium = () => (pdfium ??= fetchBytes(wasmUrl).then(createPdfium))
 
-const post = (reply: ExportReply, transfer: Transferable[] = []) =>
+const post = (reply: PdfiumReply, transfer: Transferable[] = []) =>
   self.postMessage(reply, { transfer })
 
-self.onmessage = async (event: MessageEvent<ExportRequest>) => {
+self.onmessage = async ({ data: job }: MessageEvent<PdfiumJob>) => {
+  const { id } = job
   try {
-    if (!pdfium) post({ type: 'stage', stage: 'engine' })
+    if (job.type === 'backdrop') {
+      const backdrop = renderBackdrop(await loadPdfium(), job.original, job.request)
+      post({ id, type: 'backdrop', backdrop }, [backdrop.rgba.buffer])
+      return
+    }
+    if (!pdfium) post({ id, type: 'stage', stage: 'engine' })
     const engine = await loadPdfium()
-    post({ type: 'stage', stage: 'writing' })
-    const { bytes, report } = await exportPdf(event.data, { pdfium: engine, fonts })
-    post({ type: 'done', bytes, report }, [bytes.buffer])
+    post({ id, type: 'stage', stage: 'writing' })
+    const { bytes, report } = await exportPdf(job.request, { pdfium: engine, fonts })
+    post({ id, type: 'done', bytes, report }, [bytes.buffer])
   } catch (error) {
     // Si falló al bajar el motor, la próxima vez se vuelve a intentar.
     if (error instanceof NetworkError) pdfium = null
     post({
+      id,
       type: 'error',
       failure: error instanceof NetworkError ? 'network' : 'pdf',
       message: error instanceof Error ? error.message : String(error),
