@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import type { EditMap } from '@/core/edits/history'
 import type { TextBlock } from '@/core/engine'
-import type { ExportReport, ExportRequest } from '@/core/writer/export'
+import type { ExportReport } from '@/core/writer/export'
 import { translate, useLang } from '@/i18n'
-import type { ExportFailure, ExportReply, ExportStage } from '@/workers/export.worker'
+import { exportInWorker } from '@/lib/pdfium'
+import type { ExportFailure, ExportStage } from '@/workers/pdfium.worker'
 import { useDocument } from './document'
 import { useEdits } from './edits'
 
@@ -20,31 +21,6 @@ interface ExportState {
   fileName: string | null
   /** Exporta lo que hay ahora; el botón y Ctrl/⌘ S llaman a esto. */
   run: () => Promise<void>
-}
-
-let worker: Worker | null = null
-
-function callWorker(
-  request: ExportRequest,
-  onStage: (stage: ExportStage) => void,
-): Promise<Exclude<ExportReply, { type: 'stage' }>> {
-  worker ??= new Worker(new URL('../workers/export.worker.ts', import.meta.url), {
-    type: 'module',
-  })
-  const w = worker
-  return new Promise((resolve) => {
-    w.onmessage = (e: MessageEvent<ExportReply>) => {
-      if (e.data.type === 'stage') onStage(e.data.stage)
-      else resolve(e.data)
-    }
-    w.onerror = (e) => {
-      // Un worker que truena no se reutiliza.
-      worker?.terminate()
-      worker = null
-      resolve({ type: 'error', failure: 'pdf', message: e.message })
-    }
-    w.postMessage(request)
-  })
 }
 
 export const useExport = create<ExportState>((set, get) => ({
@@ -80,7 +56,7 @@ export const useExport = create<ExportState>((set, get) => ({
       const pageLines = new Map<number, readonly TextBlock[]>()
       for (const page of pages) pageLines.set(page, await engine.getTextBlocks(page, 'line'))
 
-      const reply = await callWorker(
+      const reply = await exportInWorker(
         {
           original,
           edits,
@@ -90,9 +66,13 @@ export const useExport = create<ExportState>((set, get) => ({
         },
         (stage) => set({ stage }),
       )
-      if (reply.type === 'error') {
-        console.error('No se pudo exportar:', reply.message)
-        set({ status: 'error', stage: null, failure: reply.failure })
+      if (reply.type !== 'done') {
+        console.error('No se pudo exportar:', reply.type === 'error' ? reply.message : reply)
+        set({
+          status: 'error',
+          stage: null,
+          failure: reply.type === 'error' ? reply.failure : 'pdf',
+        })
         return
       }
       download(reply.bytes, fileName)

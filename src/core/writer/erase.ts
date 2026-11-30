@@ -40,62 +40,107 @@ export function eraseText(
   original: Uint8Array,
   regions: readonly EraseRegion[],
 ): EraseResult {
+  return withDocument(pdfium, original, (ctx) => {
+    const erased = new Map<string, ErasedObject[]>(regions.map((r) => [r.key, []]))
+    const pages = [...new Set(regions.map((r) => r.page))]
+    for (const pageNumber of pages) {
+      const page = loadPage(pdfium, ctx.doc, pageNumber)
+      removeText(
+        pdfium,
+        ctx,
+        page,
+        regions.filter((r) => r.page === pageNumber),
+        (key, obj) => erased.get(key)!.push(obj),
+      )
+      pdfium.FPDFPage_GenerateContent(page)
+      pdfium.FPDF_ClosePage(page)
+    }
+    return { bytes: save(pdfium, ctx), erased }
+  })
+}
+
+/** Un documento abierto en la memoria de PDFium, con lo necesario para leer y escribir en ella. */
+export interface DocumentContext {
+  doc: number
+  /** Se vuelve a leer cada vez: el buffer cambia si el wasm crece su memoria. */
+  heap: () => Uint8Array
+  malloc: (n: number) => number
+  free: (ptr: number) => void
+  getValue: (ptr: number, type: 'float' | 'i32') => number
+}
+
+/** Abre el PDF en PDFium, ejecuta `work` y libera todo, aunque `work` truene. */
+export function withDocument<T>(
+  pdfium: Pdfium,
+  bytes: Uint8Array,
+  work: (ctx: DocumentContext) => T,
+): T {
   const { pdfium: mod } = pdfium
   // La memoria del wasm existe aunque los tipos del paquete no la declaren (Spike 3).
   const memory = (mod.wasmExports as unknown as { memory: WebAssembly.Memory }).memory
-  // Se vuelve a leer cada vez: el buffer cambia si el wasm crece su memoria.
   const heap = () => new Uint8Array(memory.buffer)
   const malloc = (n: number) => mod.wasmExports.malloc(n)
   const free = (ptr: number) => mod.wasmExports.free(ptr)
 
-  const dataPtr = malloc(original.length)
-  heap().set(original, dataPtr)
-  const doc = pdfium.FPDF_LoadMemDocument(dataPtr, original.length, '')
+  const dataPtr = malloc(bytes.length)
+  heap().set(bytes, dataPtr)
+  const doc = pdfium.FPDF_LoadMemDocument(dataPtr, bytes.length, '')
   if (!doc) {
     free(dataPtr)
     throw new Error(`PDFium no pudo abrir el PDF (error ${pdfium.FPDF_GetLastError()}).`)
   }
-
-  const erased = new Map<string, ErasedObject[]>(regions.map((r) => [r.key, []]))
-  // Cuatro floats para los límites y cuatro enteros para el color.
-  const scratch = malloc(32)
-  const float = (i: number) => mod.getValue(scratch + i * 4, 'float')
-  const uint = (i: number) => mod.getValue(scratch + i * 4, 'i32') >>> 0
-
   try {
-    const pages = [...new Set(regions.map((r) => r.page))]
-    for (const pageNumber of pages) {
-      const page = pdfium.FPDF_LoadPage(doc, pageNumber - 1)
-      if (!page) throw new Error(`PDFium no pudo abrir la página ${pageNumber}.`)
-      const onPage = regions.filter((r) => r.page === pageNumber)
-      // De atrás para adelante: quitar un objeto recorre los índices de los que siguen.
-      for (let i = pdfium.FPDFPage_CountObjects(page) - 1; i >= 0; i--) {
-        const obj = pdfium.FPDFPage_GetObject(page, i)
-        if (pdfium.FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_TEXT) continue
-        if (!pdfium.FPDFPageObj_GetBounds(obj, scratch, scratch + 4, scratch + 8, scratch + 12))
-          continue
-        const box = {
-          x: float(0),
-          y: float(1),
-          width: float(2) - float(0),
-          height: float(3) - float(1),
-        }
-        const region = onPage.find((r) => r.boxes.some((b) => centerInside(box, b)))
-        if (!region) continue
-        pdfium.FPDFPageObj_GetFillColor(obj, scratch, scratch + 4, scratch + 8, scratch + 12)
-        const color: Rgb = [uint(0) / 255, uint(1) / 255, uint(2) / 255]
-        if (!pdfium.FPDFPage_RemoveObject(page, obj)) continue
-        pdfium.FPDFPageObj_Destroy(obj)
-        erased.get(region.key)!.push({ box, color })
-      }
-      pdfium.FPDFPage_GenerateContent(page)
-      pdfium.FPDF_ClosePage(page)
-    }
-    return { bytes: save(pdfium, doc, malloc, free, heap), erased }
+    return work({ doc, heap, malloc, free, getValue: (ptr, type) => mod.getValue(ptr, type) })
   } finally {
-    free(scratch)
     pdfium.FPDF_CloseDocument(doc)
     free(dataPtr)
+  }
+}
+
+export function loadPage(pdfium: Pdfium, doc: number, pageNumber: number): number {
+  const page = pdfium.FPDF_LoadPage(doc, pageNumber - 1)
+  if (!page) throw new Error(`PDFium no pudo abrir la página ${pageNumber}.`)
+  return page
+}
+
+/**
+ * Quita de la página los objetos de texto que caen en las regiones y avisa cada uno con su caja y
+ * su color. No regenera el contenido: quien llama decide si guarda o solo dibuja.
+ */
+export function removeText(
+  pdfium: Pdfium,
+  ctx: DocumentContext,
+  page: number,
+  regions: readonly EraseRegion[],
+  onRemoved: (key: string, obj: ErasedObject) => void,
+) {
+  // Cuatro floats para los límites y cuatro enteros para el color.
+  const scratch = ctx.malloc(32)
+  const float = (i: number) => ctx.getValue(scratch + i * 4, 'float')
+  const uint = (i: number) => ctx.getValue(scratch + i * 4, 'i32') >>> 0
+  try {
+    // De atrás para adelante: quitar un objeto recorre los índices de los que siguen.
+    for (let i = pdfium.FPDFPage_CountObjects(page) - 1; i >= 0; i--) {
+      const obj = pdfium.FPDFPage_GetObject(page, i)
+      if (pdfium.FPDFPageObj_GetType(obj) !== FPDF_PAGEOBJ_TEXT) continue
+      if (!pdfium.FPDFPageObj_GetBounds(obj, scratch, scratch + 4, scratch + 8, scratch + 12))
+        continue
+      const box = {
+        x: float(0),
+        y: float(1),
+        width: float(2) - float(0),
+        height: float(3) - float(1),
+      }
+      const region = regions.find((r) => r.boxes.some((b) => centerInside(box, b)))
+      if (!region) continue
+      pdfium.FPDFPageObj_GetFillColor(obj, scratch, scratch + 4, scratch + 8, scratch + 12)
+      const color: Rgb = [uint(0) / 255, uint(1) / 255, uint(2) / 255]
+      if (!pdfium.FPDFPage_RemoveObject(page, obj)) continue
+      pdfium.FPDFPageObj_Destroy(obj)
+      onRemoved(region.key, { box, color })
+    }
+  } finally {
+    ctx.free(scratch)
   }
 }
 
@@ -113,13 +158,7 @@ function centerInside(obj: Box, line: Box): boolean {
 }
 
 /** Guardado completo: nada de versiones anteriores agregadas al final del archivo. */
-function save(
-  pdfium: Pdfium,
-  doc: number,
-  malloc: (n: number) => number,
-  free: (ptr: number) => void,
-  heap: () => Uint8Array,
-): Uint8Array {
+function save(pdfium: Pdfium, { doc, malloc, free, heap }: DocumentContext): Uint8Array {
   const writer = pdfium.PDFiumExt_OpenFileWriter()
   try {
     if (!pdfium.PDFiumExt_SaveAsCopy(doc, writer)) throw new Error('PDFium no pudo guardar.')

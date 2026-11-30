@@ -11,6 +11,7 @@ Generados con Chrome headless (`--print-to-pdf`) desde `generated/html/`, así q
 | `cv-calibri.pdf` | Calibri regular/bold/italic, acentos y ñ, ligaduras (ft, ti) |
 | `factura-color.pdf` | Arial, texto sobre fondos de color sólido, tabla y degradado |
 | `dos-columnas-serif.pdf` | Cambria + Times, dos columnas justificadas con guiones |
+| `muestra-fondos.pdf` | Arial sobre siete fondos: blanco, oscuro, degradado horizontal y diagonal, franjas (imagen), foto con grano (imagen) y tarjeta con borde. Se genera con `node scripts/make-sample-pdf.mjs` y se publica en `/muestras/muestra-fondos.pdf` para probar desde el celular |
 | `cv-rotado-90.pdf` | `cv-calibri.pdf` con `/Rotate 90` (generado con pdf-lib) |
 
 ## Pendientes (PDFs reales, los aporta el usuario)

@@ -157,6 +157,21 @@ test('pellizcar hace zoom solo en el documento', async ({ page }, testInfo) => {
   expect(await page.evaluate('window.visualViewport.scale')).toBe(1)
   const scroller = page.locator('[data-scroll-root]')
   expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+
+  // Recorrida la lámina hasta la derecha, lo que la rodea sigue a la vista (no se queda atrás).
+  // Arriba del todo: la pista. Se pegan solo en horizontal; en vertical se desplazan normal.
+  await scroller.evaluate((el) => el.scrollTo({ left: el.scrollWidth, top: 0 }))
+  await expect(
+    page.getByRole('main').getByText('Toca un texto del PDF y vuelve a tocarlo para reescribirlo.'),
+  ).toBeInViewport()
+  // Bajando hasta el pie de la página, sin volver a la izquierda.
+  const caption = page.getByRole('figure', { name: 'Página 1', exact: true }).locator('figcaption')
+  await caption.evaluate((el) => {
+    const root = el.closest('[data-scroll-root]')!
+    root.scrollTop += el.getBoundingClientRect().top - root.getBoundingClientRect().top - 100
+  })
+  expect(await scroller.evaluate((el) => el.scrollLeft > 0)).toBe(true)
+  await expect(caption).toBeInViewport()
 })
 
 // Fase 4: exportar descarga un PDF donde el texto viejo ya no existe y el nuevo sí es texto.
@@ -219,4 +234,132 @@ test('sin conexión la primera exportación lo explica y se puede reintentar', a
   const download = page.waitForEvent('download')
   await alert.getByRole('button', { name: 'Reintentar' }).click()
   expect((await download).suggestedFilename()).toBe('cv-calibri-editado.pdf')
+})
+
+// Fase 5: PWA. Después de la primera visita la app abre sin conexión, y se puede instalar.
+test('abre sin conexión después de la primera visita', async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'service worker, una vez')
+  await page.goto('/')
+  await page.evaluate('navigator.serviceWorker.ready.then(() => true)')
+  // La primera carga instala el service worker; desde la segunda, él responde.
+  await page.reload()
+  await expect.poll(() => page.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
+
+  await context.setOffline(true)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Abre tu PDF' })).toBeVisible()
+  await context.setOffline(false)
+})
+
+test('el manifiesto permite instalarla con su ícono', async ({ page, request }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  await page.goto('/')
+  const href = await page.locator('link[rel="manifest"]').getAttribute('href')
+  const manifest = await (await request.get(href!)).json()
+  expect(manifest).toMatchObject({ name: 'Ghost PDF Editor', display: 'standalone' })
+  for (const icon of manifest.icons as { src: string }[]) {
+    expect((await request.get(`/${icon.src}`)).ok()).toBe(true)
+  }
+})
+
+// Crítica de Impeccable (P1): en celular la pista de edición se ve hasta el primer cambio.
+test('en celular la pista de edición está a la vista hasta el primer cambio', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'android', 'solo sin columna de Cambios')
+  await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Elegir PDF' }).click()
+  await (await chooser).setFiles('test-fixtures/generated/cv-calibri.pdf')
+  const hint = page
+    .getByRole('main')
+    .getByText('Toca un texto del PDF y vuelve a tocarlo para reescribirlo.')
+  await expect(hint).toBeVisible()
+
+  const block = page.getByRole('button', { name: /^Editar: Ingeniero de Software/ })
+  await block.tap()
+  await block.tap()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' ')
+  await page.keyboard.press('Enter')
+  await expect(hint).toBeHidden()
+})
+
+// Crítica de Impeccable (P1): abrir otro PDF con cambios sin exportar pregunta antes de perderlos.
+test('abrir otro PDF con cambios sin exportar pregunta antes', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  await page.goto('/')
+  let chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Elegir PDF' }).click()
+  await (await chooser).setFiles('test-fixtures/generated/cv-calibri.pdf')
+  await page.getByRole('button', { name: /^Editar: Ingeniero de Software/ }).dblclick()
+  await page.keyboard.press('Control+Home')
+  await page.keyboard.type('Sr. ')
+  await page.keyboard.press('Enter')
+
+  let asked = ''
+  page.once('dialog', (dialog) => {
+    asked = dialog.message()
+    void dialog.dismiss()
+  })
+  chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Abrir' }).click()
+  await (await chooser).setFiles('test-fixtures/generated/factura-color.pdf')
+  await expect.poll(() => asked).toContain('1 cambio sin exportar')
+  // Se canceló: el documento y su cambio siguen ahí.
+  await expect(page.getByRole('complementary').last()).toContainText('Sr. Ingeniero de Software')
+})
+
+// Al editar sobre un degradado, en pantalla se ve el fondo real (sin el texto viejo), no un parche
+// de un solo color; sobre fondo liso se queda el parche, que es instantáneo.
+test('sobre un degradado, el editor muestra el fondo real en lugar de un parche', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Elegir PDF' }).click()
+  await (await chooser).setFiles('test-fixtures/generated/factura-color.pdf')
+
+  await page.getByRole('button', { name: /^Editar: Texto sobre degradado/ }).dblclick()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' Listo.')
+  await page.keyboard.press('Enter')
+
+  const sheet = page.getByRole('figure', { name: 'Página 1', exact: true })
+  await expect(sheet.locator('canvas[data-backdrop]')).toHaveCount(1, { timeout: 15_000 })
+  if (process.env.SHOT_DIR) {
+    const box = (await sheet.locator('canvas[data-backdrop]').boundingBox())!
+    await page.screenshot({
+      path: `${process.env.SHOT_DIR}/degradado.png`,
+      clip: { x: box.x - 20, y: box.y - 20, width: box.width + 40, height: box.height + 40 },
+    })
+  }
+})
+
+// La muestra pública de fondos (public/muestras/): en franjas, foto y degradado diagonal también
+// se ve el fondo real al editar.
+test('muestra de fondos: franjas, foto y degradado muestran el fondo real', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Elegir PDF' }).click()
+  await (await chooser).setFiles('test-fixtures/generated/muestra-fondos.pdf')
+
+  for (const line of [
+    /^Editar: Franjas diagonales/,
+    /^Editar: Cielo de atardecer/,
+    /^Editar: Este cambia en diagonal/,
+  ]) {
+    await page.getByRole('button', { name: line }).dblclick()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' Bien.')
+    await page.keyboard.press('Enter')
+  }
+  const sheet = page.getByRole('figure', { name: 'Página 1', exact: true })
+  await expect(sheet.locator('canvas[data-backdrop]')).toHaveCount(3, { timeout: 15_000 })
+  if (process.env.SHOT_DIR)
+    await sheet.screenshot({ path: `${process.env.SHOT_DIR}/muestra-editada.png` })
 })
