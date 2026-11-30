@@ -83,7 +83,7 @@ self.onmessage = async ({ data: job }: MessageEvent<PdfiumJob>) => {
   try {
     if (job.type === 'backdrop') {
       const backdrop = renderBackdrop(await loadPdfium(), job.original, job.request)
-      post({ id, type: 'backdrop', backdrop }, [backdrop.rgba.buffer])
+      post({ id, type: 'backdrop', backdrop }, [backdrop.rgba.buffer, backdrop.mask.buffer])
       return
     }
     if (!pdfium) post({ id, type: 'stage', stage: 'engine' })

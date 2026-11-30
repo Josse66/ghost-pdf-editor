@@ -3,13 +3,11 @@ import type { PageInfo, TextBlock } from '@/core/engine'
 import { toScreenRect, viewportTransform } from '@/core/geometry'
 import { EditLayer } from '@/components/editor/EditLayer'
 import { FileName } from '@/components/shell/FileName'
+import { pageDensity } from '@/lib/density'
 import { engine } from '@/lib/engine'
 import { useT } from '@/i18n'
 import { useDocument, type DebugMode } from '@/store/document'
 import { useEdits } from '@/store/edits'
-
-/** iOS no dibuja un canvas de más de ~16.7 millones de píxeles; se deja margen. */
-const MAX_CANVAS_PIXELS = 12_000_000
 
 interface PageProps {
   info: PageInfo
@@ -56,10 +54,11 @@ export const Page = memo(function Page({
     if (!canvas) return
     const controller = new AbortController()
     // Con mucho zoom, la densidad baja para no pasar del límite de píxeles por canvas de iOS.
-    const area = info.width * info.height * scale * scale
-    const dpr = Math.min(window.devicePixelRatio || 1, 3, Math.sqrt(MAX_CANVAS_PIXELS / area))
+    const dpr = pageDensity(info.width, info.height, scale)
     renderChain.current = renderChain.current.then(async () => {
       if (controller.signal.aborted) return
+      // A qué escala quedó pintada la lámina (el fondo real del editor toma píxeles de aquí).
+      delete canvas.dataset.rendered
       if (!near) {
         // Liberar memoria: iOS limita el total de píxeles de canvas por pestaña.
         canvas.width = 0
@@ -72,6 +71,7 @@ export const Page = memo(function Page({
           scale: scale * dpr,
           signal: controller.signal,
         })
+        canvas.dataset.rendered = String(scale * dpr)
       } catch (error) {
         if (!(error instanceof Error && error.name === 'RenderingCancelledException')) throw error
       }

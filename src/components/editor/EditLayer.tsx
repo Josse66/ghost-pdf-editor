@@ -20,6 +20,7 @@ import { useFinePointer } from '@/hooks/usePointer'
 import { loadRunFonts, runCss } from '@/lib/fonts'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
+import { pageDensity } from '@/lib/density'
 import { backdropInWorker } from '@/lib/pdfium'
 import { useDocument } from '@/store/document'
 import { useEdits } from '@/store/edits'
@@ -88,11 +89,15 @@ export const EditLayer = memo(function EditLayer({
     },
     [canvasRef, info.width, scale, matrix],
   )
-  // El fondo real no depende del zoom (se estira con la lámina): se pide una vez por bloque.
-  const backdropCache = useRef(new Map<string, Promise<Backdrop | null>>())
+  // El fondo real se dibuja a la densidad de la lámina: si solo se estirara con el zoom, saldría
+  // borroso junto a la página. Se pide una vez por bloque y por zoom (el de otro zoom ya no sirve).
+  const backdropCache = useRef({ scale, byBlock: new Map<string, Promise<Backdrop | null>>() })
   const loadBackdrop = useCallback<BackdropLoader>(
     (block) => {
-      const cached = backdropCache.current.get(block.id)
+      if (backdropCache.current.scale !== scale)
+        backdropCache.current = { scale, byBlock: new Map() }
+      const cache = backdropCache.current.byBlock
+      const cached = cache.get(block.id)
       if (cached) return cached
       const original = useDocument.getState().original
       if (!original) return Promise.resolve(null)
@@ -101,13 +106,14 @@ export const EditLayer = memo(function EditLayer({
         boxes: block.lines ?? [block],
         crop: coverBox(block),
         view: info.view,
-        // Nítido en la pantalla del momento, sin pasarse en tamaño.
-        scale: scale * Math.min(window.devicePixelRatio || 1, 3),
+        scale: scale * pageDensity(info.width, info.height, scale),
+        // La misma regla de pdf.js para suavizar imágenes (ver `getImageSmoothingEnabled`).
+        smoothUpTo: ((window.devicePixelRatio || 1) * 4) / 3,
       })
-      backdropCache.current.set(block.id, pending)
+      cache.set(block.id, pending)
       return pending
     },
-    [info.page, info.view, scale],
+    [info.page, info.view, info.width, info.height, scale],
   )
 
   return (
@@ -132,6 +138,8 @@ export const EditLayer = memo(function EditLayer({
             editing={isEditing ? editing : null}
             readColors={readColorsFor}
             loadBackdrop={loadBackdrop}
+            page={info}
+            canvasRef={canvasRef}
           />
         )
       })}
@@ -149,6 +157,8 @@ function BlockSlot({
   editing,
   readColors,
   loadBackdrop,
+  page,
+  canvasRef,
 }: {
   block: TextBlock
   rect: Rect
@@ -159,6 +169,10 @@ function BlockSlot({
   editing: { id: string; caret?: { x: number; y: number } } | null
   readColors: (block: TextBlock) => Colors | null
   loadBackdrop: BackdropLoader
+  /** Tamaño de la página en puntos (para alinear el fondo real con la lámina). */
+  page: { width: number; height: number }
+  /** El canvas de la lámina: el fondo real toma de ahí los píxeles que no eran letras. */
+  canvasRef: RefObject<HTMLCanvasElement | null>
 }) {
   const t = useT()
   const pointerType = useRef('mouse')
@@ -189,23 +203,24 @@ function BlockSlot({
     return () => cancelAnimationFrame(frame)
   }, [needsColors, sampled, readColors, block])
 
-  // Fondo no liso: se pide el fondo real; mientras llega, se queda el parche de color.
+  // Fondo no liso: se pide el fondo real; mientras llega, se queda el parche de color. Al cambiar
+  // el zoom se pide otro y, mientras tanto, el anterior sigue a la vista (estirado, sin parpadeo).
   const [backdrop, setBackdrop] = useState<Backdrop | null>(null)
   const nonUniform = !!sampled && sampled.spread > NON_UNIFORM
   useEffect(() => {
-    if (!needsColors || !nonUniform || backdrop) return
+    if (!needsColors || !nonUniform) return
     let alive = true
     void loadBackdrop(block).then((found) => alive && found && setBackdrop(found))
     return () => {
       alive = false
     }
-  }, [needsColors, nonUniform, backdrop, loadBackdrop, block])
+  }, [needsColors, nonUniform, loadBackdrop, block])
 
   return (
     <>
       {(edit || editing) &&
         (backdrop ? (
-          <BackdropCanvas backdrop={backdrop} rect={toScreenRect(matrix, coverBox(block))} />
+          <BackdropCanvas backdrop={backdrop} page={page} scale={scale} canvasRef={canvasRef} />
         ) : (
           <div
             aria-hidden
@@ -489,19 +504,53 @@ function refocusHit(id: string) {
   )
 }
 
-/** El fondo real (sin el texto viejo) dibujado justo encima del bloque. */
-function BackdropCanvas({ backdrop, rect }: { backdrop: Backdrop; rect: Rect }) {
+/**
+ * El fondo real (sin el texto viejo) dibujado justo encima del bloque, píxel sobre píxel de la
+ * lámina. La lámina mide `round(ancho · escala)` px CSS y su canvas `floor(ancho · escala · dpr)`
+ * px: se usa esa misma proporción, o el fondo queda corrido y se nota en texturas y fotos. Si el
+ * zoom cambió y aún no llega el fondo nuevo, la misma cuenta lo estira en su lugar.
+ */
+function BackdropCanvas({
+  backdrop,
+  page,
+  scale,
+  canvasRef,
+}: {
+  backdrop: Backdrop
+  page: { width: number; height: number }
+  scale: number
+  canvasRef: RefObject<HTMLCanvasElement | null>
+}) {
+  const kx = Math.round(page.width * scale) / Math.floor(page.width * backdrop.scale)
+  const ky = Math.round(page.height * scale) / Math.floor(page.height * backdrop.scale)
   const ref = useRef<HTMLCanvasElement>(null)
   useLayoutEffect(() => {
     const ctx = ref.current?.getContext('2d')
     if (!ctx) return
+    const { width, height } = backdrop
     // Copia: el ImageData no puede quedarse con un búfer que alguien más pueda transferir.
-    ctx.putImageData(
-      new ImageData(new Uint8ClampedArray(backdrop.rgba), backdrop.width, backdrop.height),
-      0,
-      0,
-    )
-  }, [backdrop])
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(backdrop.rgba), width, height), 0, 0)
+    // En cuanto la lámina está pintada a esta misma escala, fuera de las letras se usan sus
+    // píxeles: así el fondo coincide exacto con lo de alrededor (grano, franjas, degradados).
+    let frame = 0
+    let tries = 0
+    const blend = () => {
+      const sheet = canvasRef.current
+      if (!sheet || Number(sheet.dataset.rendered) !== backdrop.scale) {
+        if (++tries < 120) frame = requestAnimationFrame(blend)
+        return
+      }
+      const own = sheet.getContext('2d')?.getImageData(backdrop.left, backdrop.top, width, height)
+      if (!own) return
+      for (let i = 0; i < backdrop.mask.length; i++) {
+        if (!backdrop.mask[i]) continue
+        own.data.set(backdrop.rgba.subarray(i * 4, i * 4 + 4), i * 4)
+      }
+      ctx.putImageData(own, 0, 0)
+    }
+    blend()
+    return () => cancelAnimationFrame(frame)
+  }, [backdrop, canvasRef])
   return (
     <canvas
       ref={ref}
@@ -510,7 +559,12 @@ function BackdropCanvas({ backdrop, rect }: { backdrop: Backdrop; rect: Rect }) 
       width={backdrop.width}
       height={backdrop.height}
       className="pointer-events-none absolute"
-      style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
+      style={{
+        left: backdrop.left * kx,
+        top: backdrop.top * ky,
+        width: backdrop.width * kx,
+        height: backdrop.height * ky,
+      }}
     />
   )
 }
