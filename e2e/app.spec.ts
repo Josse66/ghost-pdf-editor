@@ -336,3 +336,30 @@ test('sobre un degradado, el editor muestra el fondo real en lugar de un parche'
     })
   }
 })
+
+// La muestra pública de fondos (public/muestras/): en franjas, foto y degradado diagonal también
+// se ve el fondo real al editar.
+test('muestra de fondos: franjas, foto y degradado muestran el fondo real', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Elegir PDF' }).click()
+  await (await chooser).setFiles('test-fixtures/generated/muestra-fondos.pdf')
+
+  for (const line of [
+    /^Editar: Franjas diagonales/,
+    /^Editar: Cielo de atardecer/,
+    /^Editar: Este cambia en diagonal/,
+  ]) {
+    await page.getByRole('button', { name: line }).dblclick()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' Bien.')
+    await page.keyboard.press('Enter')
+  }
+  const sheet = page.getByRole('figure', { name: 'Página 1', exact: true })
+  await expect(sheet.locator('canvas[data-backdrop]')).toHaveCount(3, { timeout: 15_000 })
+  if (process.env.SHOT_DIR)
+    await sheet.screenshot({ path: `${process.env.SHOT_DIR}/muestra-editada.png` })
+})

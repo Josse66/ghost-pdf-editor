@@ -1,0 +1,35 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><style>
+@page{size:A4;margin:14mm} body{font-family:Arial;font-size:11pt;color:#111;margin:0}
+h1{font-size:20pt;margin:0 0 4pt} .sub{color:#555;margin:0 0 12pt}
+.box{padding:10pt 14pt;margin-bottom:9pt} .box b{display:block;font-size:12.5pt;margin-bottom:3pt}
+.dark{background:#1f2937;color:#fff}
+.hgrad{background:linear-gradient(90deg,#6a1b9a,#e65100);color:#fff}
+.dgrad{background:linear-gradient(135deg,#0f766e,#1d4ed8);color:#fff}
+.stripes{position:relative}
+.photo{position:relative;height:120pt;padding:0;color:#fff}
+.bg{position:absolute;inset:0;width:100%;height:100%}
+.txt{position:relative}
+.photo .txt{padding:14pt 16pt}
+.card{background:#ecfdf5;border:1.5pt solid #10b981;border-radius:6pt}
+</style><body>
+<h1>Muestra de fondos para Ghost</h1>
+<p class="sub">Toca un renglón y vuelve a tocarlo para reescribirlo. Prueba en cada fondo y luego exporta.</p>
+<div class="box"><b>1 · Fondo blanco</b>Este renglón está sobre blanco, el caso de siempre.</div>
+<div class="box dark"><b>2 · Fondo oscuro</b>Texto blanco sobre gris carbón, como un encabezado de factura.</div>
+<div class="box hgrad"><b>3 · Degradado horizontal</b>El color cambia de izquierda a derecha, de morado a naranja.</div>
+<div class="box dgrad"><b>4 · Degradado diagonal</b>Este cambia en diagonal, de verde azulado a azul.</div>
+<div class="box stripes"><canvas class="bg" id="t" width="520" height="60"></canvas><div class="txt"><b>5 · Textura de franjas</b>Franjas diagonales en dos amarillos, como papel decorado.</div></div>
+<div class="box photo"><canvas class="bg" id="c" width="640" height="165"></canvas><div class="txt"><b>6 · Sobre una foto</b>Cielo de atardecer con sol y grano, incrustado como imagen.</div></div>
+<div class="box card"><b>7 · Tarjeta con borde</b>Un recuadro verde claro con borde, como una nota destacada.</div>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+const t=document.getElementById('t').getContext('2d');t.fillStyle='#fde68a';t.fillRect(0,0,520,60);t.fillStyle='#fbbf24';for(let i=-60;i<580;i+=16){t.beginPath();t.moveTo(i,60);t.lineTo(i+8,60);t.lineTo(i+68,0);t.lineTo(i+60,0);t.fill()}
+const g=x.createLinearGradient(0,0,0,c.height);g.addColorStop(0,'#1e3a8a');g.addColorStop(.6,'#f97316');g.addColorStop(1,'#7c2d12');
+x.fillStyle=g;x.fillRect(0,0,c.width,c.height);
+const s=x.createRadialGradient(480,115,5,480,115,85);s.addColorStop(0,'rgba(255,240,180,1)');s.addColorStop(1,'rgba(255,240,180,0)');
+x.fillStyle=s;x.fillRect(0,0,c.width,c.height);
+let seed=7;const r=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const img=x.getImageData(0,0,c.width,c.height);for(let i=0;i<img.data.length;i+=4){const n=(r()-.5)*36;img.data[i]+=n;img.data[i+1]+=n;img.data[i+2]+=n}
+x.putImageData(img,0,0);
+</script>
+</body></html>
