@@ -1,7 +1,8 @@
 # Estado de Ghost PDF Editor
 
-> **Último guardado:** 2026-10-27 (fin de sesión) · producción (`main`) en `557a3b4` (rediseño «Concreto», PR #4)
-> · `dev` en `147ac9c` = `main` + PWA + arreglos de la crítica de Impeccable (CI en verde, **sin PR todavía**).
+> **Último guardado:** 2026-11-30 · producción (`main`) en `557a3b4` (rediseño «Concreto», PR #4)
+> · `dev` en `1a45fa4` = `main` + PWA + arreglos de la crítica + zoom + fondo real + muestra de fondos
+> (CI en verde, **sin PR todavía**).
 > Lo escribe y actualiza la skill `ghosteditor` (modo «guardar»). Si algo de aquí contradice lo que muestran
 > git, GitHub o los archivos, **manda lo vivo**: dilo y actualiza este archivo.
 
@@ -27,7 +28,7 @@ sin romper el formato y exporta un PDF. Sin backend, el archivo nunca sale del d
 | 3 · Capa de edición | ✅ **En producción** (PR #2, merge `13840d1`, 2026-10-27; probada en Android real) |
 | 4 · Exportación (MVP) | ✅ **En producción** (PR #3, merge `3193b44`). Pruebas por píxeles hechas; corpus real: falta que el usuario ponga sus PDFs |
 | 4.1 · Exploración de diseño | ✅ **En producción**: «Concreto» con losa flotante (PR #4, merge `557a3b4`) |
-| 5 · Pulido, PWA, landing | 🔨 En curso en `dev`: PWA hecha; crítica + auditoría de Impeccable hechas (28/40 y 15/20) y sus 3 P1 + 2 P2 corregidos |
+| 5 · Pulido, PWA, landing | 🔨 En curso en `dev`: PWA hecha; crítica + auditoría de Impeccable (28/40 y 15/20) con sus 3 P1 + 2 P2 corregidos; errores del usuario (zoom, fondos no blancos) corregidos. Falta: PR, autoguardado, movimiento, modo oscuro, landing, break-ui, v1.0 |
 
 ### Qué hace hoy la app (en `dev`)
 - Abrir PDF (selector o arrastrar), render perezoso, abre en «ajustar a la página», zoom y Ctrl +/−/0.
@@ -38,7 +39,11 @@ sin romper el formato y exporta un PDF. Sin backend, el archivo nunca sale del d
   Enter confirma, Esc cancela, Shift+Enter salto de línea, Ctrl+Z / Ctrl+Y.
 - **Pellizcar para hacer zoom solo en el documento** (`src/hooks/usePinchZoom.ts`): la cabeza y las columnas no se
   mueven, un dedo recorre la lámina, el punto bajo los dedos se conserva, cerca de un ajuste vuelve a él. Con zoom
-  manual la lámina puede pasarse del ancho.
+  manual la lámina puede pasarse del ancho. Al recorrerla de lado, la pista, el aviso de exportación y el pie
+  «PÁGINA n · archivo» se quedan pegados al borde visible (`sticky`, solo en `dev`).
+- **Fondo real al editar** (solo en `dev`): con fondo liso, el texto viejo se tapa con un parche del color medido; si
+  el fondo no es parejo (degradado, foto, textura, `spread` > 60), PDFium quita ese texto y dibuja solo el recorte de
+  la página (`src/core/writer/backdrop.ts`), así lo que se ve al editar es lo que sale al exportar.
 - Columna de Cambios (escritorio) / hoja de Cambios (celular): «tachado → nuevo», «pág. n · Calibri → Carlito»,
   aviso si la fuente no tiene gemela, Restaurar.
 - Avisos honestos: marca bermellón en lo editado; subrayado bermellón si el texto ya no cabe; escaneado sin texto;
@@ -50,8 +55,8 @@ sin romper el formato y exporta un PDF. Sin backend, el archivo nunca sale del d
   al recargar o cerrar (`src/store/unsaved.ts`). En celular, la pista de edición va sobre la hoja hasta el primer
   cambio; la revisión de cajas vive al fondo de la hoja de Cambios; botones de la losa a 44 px en táctil.
 - **Exportar**: el botón se habilita con el primer cambio, muestra «Exportando…» y descarga
-  `nombre-editado.pdf`. Corre en `src/workers/export.worker.ts` (PDFium wasm y gemelas se piden al propio origen
-  solo al exportar). El resultado se avisa arriba de Cambios (y sobre la lámina en celular): línea de estado si salió
+  `nombre-editado.pdf`. Corre en `src/workers/pdfium.worker.ts` (antes `export.worker.ts`; atiende exportar y fondos
+  con un número por pedido vía `src/lib/pdfium.ts`). PDFium wasm y gemelas se piden al propio origen solo al usarse. El resultado se avisa arriba de Cambios (y sobre la lámina en celular): línea de estado si salió
   igual, aviso bermellón si hubo avisos o error; cada entrada dice su aviso («letras un poco apretadas…»).
 
 ## 3. Lo último que pasó y la pregunta pendiente
@@ -87,43 +92,50 @@ El PR #4 se juntó: **Concreto está en producción**. Se arrancó la Fase 5 en 
 solo contexto, sin subagentes; reporte en `.impeccable/critique/`) y se corrigieron sus 5 hallazgos (ver «Qué hace hoy
 la app»).
 
-**Al cerrar la sesión, el usuario reportó (pendiente 1):** al hacer zoom con pellizco y recorrer la hoja de lado, lo
-que rodea la hoja (pista de edición, aviso «Se descargó…», pie «PÁGINA n · archivo») se mueve con ella y si se va muy a
-la derecha **se pierde de vista**. Quiere que se quede visible.
+**Sesión 2026-11-30.** El usuario pidió **seguir con el plan del proyecto y, en el camino, ir puliendo los errores que
+note** (no solo arreglar el último). Se acordó el orden de la sección 4. Se corrigieron dos errores que reportó:
+- **Zoom** (`0c6f122`): lo que rodea la hoja ya no se pierde al recorrerla con zoom; el e2e de pellizco lo comprueba y
+  falla sin el arreglo.
+- **Fondos no blancos** (`c3cb094`): se reprodujo con `factura-color.pdf`. El **PDF exportado ya salía bien** (el texto
+  se borra); el problema era solo **en pantalla**, donde el parche de un color se notaba sobre degradados. Ahora se
+  dibuja el fondo real con PDFium (ver «Qué hace hoy la app»).
+- Para probarlo se creó `muestra-fondos.pdf` (7 fondos) y se publicó en
+  https://ghost-pdf-editor-git-dev-mdr-ghosts-projects.vercel.app/muestras/muestra-fondos.pdf (`1a45fa4`).
 
 **Pregunta pendiente para el usuario (hacerla al retomar):**
-> Arreglo lo que se pierde al hacer zoom (pendiente 1) y, cuando lo pruebes en el celular, ¿abro el PR de `dev` a
-> producción con la PWA y los arreglos?
-> Opciones: «Sí, arréglalo y luego PR» · «Arréglalo, pero el PR después».
+> ¿Cómo te fue con la muestra de fondos en el celular? Si funciona, abro el PR de `dev` a producción (PWA + arreglos
+> de la crítica + zoom + fondo real) con auto-merge y sigo con el autoguardado.
+> Opciones: «Funciona, abre el PR» (→ `gh pr create --base main --head dev`, auto-merge con merge commit, luego
+> pendiente 2) · «Algo se ve raro» (→ pedir captura o el PDF, corregir en `dev`).
 
 ## 4. Pendientes concretos (en orden)
 
-1. **Lo que rodea la hoja no debe perderse al hacer zoom.** En `src/components/viewer/PageList.tsx` la pista
-   (`EditHint`), el aviso de exportación (`ExportNotice`) y el pie de cada hoja (`figcaption` en `Page.tsx`) viven
-   dentro del contenedor que se desplaza de lado. Idea: hacerlos `sticky` al borde izquierdo visible (`sticky left-*`)
-   con ancho del visor, y el pie `sticky` dentro de su `figure`. Verificar con el e2e de pellizco (perfil `android`)
-   que sigan a la vista tras recorrer a la derecha, y en el celular del usuario.
-2. PR `dev`→`main` (PWA + arreglos de la crítica) con auto-merge, cuando el usuario lo pruebe.
-3. El usuario borrará la PWA instalada desde el preview de `dev` y se quedará con la de producción cuando la PWA
-   llegue a `main` (cada dirección es una app distinta).
-4. Fase 5, siguientes skills según `PLAN.md` §8: `find-animation-opportunities` → `animate`, `review-animations` +
-   `animation-performance`, landing con `design-taste-frontend` (requiere al usuario), `break-ui` final. Modo oscuro.
-5. Corpus real: el usuario pone sus PDFs en `test-fixtures/privado/` y corre `npm run test:corpus`.
-6. Las ramas `design`, `design-losa` y `design-fichas` se pueden borrar cuando el usuario lo apruebe.
-7. Sin cancelar exportación todavía (tarda segundos).
-8. Anotados en `PLAN.md`, sin fecha: autoguardado del log de ediciones en OPFS; orden de lectura por columnas para
-   navegar con Tab; OCR (v4) — caso real: PDF escaneado exportado de Notion no se puede editar; modo oscuro, PWA y
-   landing; prueba en iPhone real (ya se probó en Android).
+Orden acordado con el usuario el 2026-11-30 (plan del proyecto + errores que vaya notando, que entran a la fila):
+
+1. **PR `dev`→`main`** (PWA + crítica + zoom + fondo real) con auto-merge, cuando el usuario pruebe la muestra.
+   Después: el usuario borra la PWA instalada desde el preview y se queda con la de producción.
+2. **Autoguardado** del log de ediciones en el dispositivo (OPFS), para no perder cambios si se cierra la app. Encaja
+   con el aviso de `src/store/unsaved.ts`.
+3. **Movimiento:** `find-animation-opportunities` → `animate`, luego `review-animations` + `animation-performance`.
+4. **Modo oscuro** (mundo Concreto en oscuro; `DESIGN.md` lo marca como pendiente).
+5. **Landing** con `design-taste-frontend` (requiere al usuario).
+6. **`break-ui`** final, `DESIGN.md` al día y **v1.0 pública**.
+
+Sueltos, sin fecha:
+- Corpus real: el usuario pone sus PDFs en `test-fixtures/privado/` y corre `npm run test:corpus`.
+- Ramas `design`, `design-losa` y `design-fichas`: se pueden borrar cuando el usuario lo apruebe.
+- Sin cancelar exportación todavía (tarda segundos).
+- De `PLAN.md`: orden de lectura por columnas para navegar con Tab; OCR (v4) — caso real: PDF escaneado de Notion;
+  prueba en iPhone real (ya se probó en Android).
 
 ## 5. Decisiones abiertas
 
-Ninguna para la Fase 4: se cerraron el 2026-10-27 (ver sección 6). Notas para implementarla:
-- Spike que valida el borrado: `spikes/spike3-pdfium-native.mjs`. Ojo: PDFium embebe la fuente completa → pasarle
-  la gemela ya recortada (subset).
-- Skills de la Fase 4 según `PLAN.md` §8: casi ninguna de diseño; `/impeccable harden` sobre el flujo de exportar;
-  Playwright para tests visuales de ida y vuelta (exportar → reabrir → comparar píxeles y texto).
-- La exportación debe respetar `BlockEdit.lines` (líneas tal como se cortaron en pantalla) y `runs` (estilo heredado).
-- Siguen abiertas para la Fase 5: ¿iOS Safari de primera clase? Presupuesto de IA (ver `PLAN.md` §9).
+Para la Fase 5 (preguntar cuando toque cada paso):
+- **Autoguardado:** ¿cuánto tiempo se guardan los cambios en el dispositivo y se ofrece recuperarlos al reabrir el
+  mismo PDF? (Propuesta: guardar el log por archivo en OPFS y ofrecer «Recuperar cambios» al volver a abrirlo.)
+- **Modo oscuro:** ¿sigue el sistema del dispositivo o lleva un interruptor? La hoja del PDF nunca se oscurece.
+- **Landing:** dirección y textos (requiere al usuario con `design-taste-frontend`).
+- ¿iOS Safari de primera clase? Presupuesto de IA (ver `PLAN.md` §9).
 
 ## 6. Decisiones ya tomadas (no reabrir sin razón)
 
@@ -151,6 +163,10 @@ Ninguna para la Fase 4: se cerraron el 2026-10-27 (ver sección 6). Notas para i
   (capturas de revisión; requiere `npm run dev`).
 - Interruptor de casos de prueba **solo en dev**: `http://localhost:5173/?fixture=<demo|long-name|300|mixed|rotated|scanned|empty|truncated|not-pdf|password>&lang=<es|en>`.
 - `scripts/try-edit.mjs`: prueba guiada de edición con Playwright (requiere `npm run dev`).
+- `node scripts/make-sample-pdf.mjs`: regenera `muestra-fondos.pdf` (en `test-fixtures/generated/` y en
+  `public/muestras/`, publicado en `/muestras/muestra-fondos.pdf` para probar desde el celular).
+- `node scripts/make-icons.mjs`: regenera los íconos de la PWA desde `public/favicon.svg`.
+- Para probar la exportación sin que Vite recargue: `npm run build` y `npx vite preview --port 4173`.
 - Vercel CLI instalada y con sesión (josse66). En PowerShell usar **`vercel.cmd`** (la política de scripts bloquea
   `vercel.ps1`; no cambiarla, es configuración de seguridad del usuario).
 - `gh` autenticado como Josse66. El servidor de preview de la app: `.claude/launch.json` (nombre `dev`, puerto 5173).
@@ -179,6 +195,14 @@ Ninguna para la Fase 4: se cerraron el 2026-10-27 (ver sección 6). Notas para i
 - Zoom con pellizco: el visor lleva `touch-action: pan-x pan-y` (nunca `maximum-scale`); el canvas limita su
   densidad a ~12 M píxeles (iOS no dibuja canvases de más de ~16,7 M). El e2e simula dos dedos con CDP
   (`Input.dispatchTouchEvent`) en el perfil `android`.
+- `sticky` de lado dentro del visor: el elemento necesita un contenedor tan ancho como la lámina ampliada
+  (`w-fit min-w-full`) y un ancho propio igual al visible; si su bloque contenedor mide lo que el visor, no se pega.
+- Chrome imprime `repeating-linear-gradient` como un patrón que pdf.js dibuja mal: para texturas de prueba, usar
+  `<canvas>` (sale como imagen). `text-shadow` puede duplicar el texto en el PDF: evitarlo en fixtures.
+- Fondo real (`backdrop.ts`): PDFium entrega BGRx con su propio paso de fila; convertir a RGBA. Blanco en
+  `FPDFBitmap_FillRect` es `0xffffffff | 0` (entero con signo).
+- En Bash, nunca meter comillas invertidas de JS/Markdown dentro de `node -e "..."` ni en `sed`: Bash las ejecuta y
+  deja huecos. Usar el editor para esos cambios.
 - Playwright: `getByRole('figure', { name: 'Página 1', exact: true })` (sin `exact` choca con «Página 10»).
 - Tests en Node usan `pdfjs-dist/legacy/build/pdf.mjs`; la app usa la build normal con worker `?url`.
 - El detector de Impeccable marca nombres de fuentes en tests y bocetos: se ignoran **por archivo** con
@@ -195,3 +219,5 @@ Ninguna para la Fase 4: se cerraron el 2026-10-27 (ver sección 6). Notas para i
   **combinar** lo mejor de varias. Las páginas de decisión de Impeccable a veces se le cierran: si `--wait` devuelve
   `PAGE CLOSED`, preguntarle por chat; y la página solo muestra bocetos guardados después de `--start`.
 - Cuando dice «termina» o «continúa», quiere que se avance sin más preguntas de las necesarias.
+- Cuando reporta un error, no quiere que el proyecto se detenga en él: **seguir con el plan y meter los errores a la
+  fila**. Para probar algo en el celular, prefiere que se le dé un PDF de muestra publicado en el preview.
