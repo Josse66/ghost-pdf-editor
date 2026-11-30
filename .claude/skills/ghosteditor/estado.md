@@ -116,6 +116,9 @@ Orden acordado con el usuario el 2026-11-30 (plan del proyecto + errores que vay
    Después: el usuario borra la PWA instalada desde el preview y se queda con la de producción.
 2. **Autoguardado** del log de ediciones en el dispositivo (OPFS), para no perder cambios si se cierra la app. Encaja
    con el aviso de `src/store/unsaved.ts`.
+2b. **Ghost como visor de PDF** (idea del usuario, ver `PLAN.md` Fase 5): «Compartir → Ghost» en Android
+   (`share_target`), «Abrir con» en escritorio (`file_handlers`) y ver lo exportado en la misma app. Ojo: el visor
+   de PDF del navegador de Xiaomi dibuja mal degradados (cuña blanca); el visor de Xiaomi, pdf.js y PDFium, bien.
 3. **Movimiento:** `find-animation-opportunities` → `animate`, luego `review-animations` + `animation-performance`.
 4. **Modo oscuro** (mundo Concreto en oscuro; `DESIGN.md` lo marca como pendiente).
 5. **Landing** con `design-taste-frontend` (requiere al usuario).

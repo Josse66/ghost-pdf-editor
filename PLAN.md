@@ -204,6 +204,7 @@ El usuario siente la UI «un poco simple». Antes de pulir (Fase 5), se prueban 
 - [ ] UI final (toolbar, miniaturas de páginas, atajos de teclado, modo oscuro).
 - [x] vite-plugin-pwa: instalable + offline. *(Ícono propio en el mundo Concreto, `scripts/make-icons.mjs` genera los PNG desde `public/favicon.svg`; la app y el visor se precachean, el motor de exportación y las fuentes se guardan al primer uso; e2e que abre sin conexión.)*
 - [ ] Manejo de errores amable (cifrado, escaneado, corrupto).
+- [ ] **Ghost como visor de PDF** (idea del usuario, 2026-11-30): abrir PDFs desde fuera de la app (en celular, «Compartir → Ghost» con `share_target` del manifiesto; en escritorio, «Abrir con» con `file_handlers`) y, después de exportar, ver el resultado en la misma app sin pasar por otro visor.
 - [ ] Landing simple + "tus archivos nunca salen de tu dispositivo".
 - 🧰 **Skills (esta es la fase de diseño fuerte):**
   1. `/impeccable critique` + `/impeccable audit` sobre toda la app → lista de problemas.
