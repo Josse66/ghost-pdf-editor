@@ -5,10 +5,12 @@ import { flowText } from '@/core/edits/runs'
 import {
   autosaveAvailable,
   fileKey,
+  listSaved,
+  loadCopy,
   loadRecord,
   removeRecord,
   saveRecord,
-  sweepExpired,
+  type SavedDocument,
 } from '@/lib/autosave-storage'
 import { useDocument } from './document'
 import { useEdits } from './edits'
@@ -26,15 +28,28 @@ interface AutosaveState {
   saved: EditMap | null
   /** Si este navegador deja guardar (sin esto, la app avisa antes de perder cambios). */
   available: boolean
+  /** PDFs con cambios guardados, para continuarlos desde la pantalla de inicio. */
+  savedDocs: SavedDocument[]
   recover: () => Promise<void>
   discard: () => void
+  refreshSaved: () => Promise<void>
+  /**
+   * Abre un PDF guardado y recupera sus cambios sin volver a preguntar. Sin copia del PDF devuelve
+   * false: entonces hay que elegir el archivo (y, si es el mismo, se recupera igual).
+   */
+  continueSaved: (key: string) => Promise<boolean>
+  discardSaved: (key: string) => Promise<void>
 }
+
+/** El PDF que se pidió continuar: al abrirse, sus cambios se recuperan sin ofrecerlos. */
+let autoRecoverKey: string | null = null
 
 export const useAutosave = create<AutosaveState>((set, get) => ({
   key: null,
   offer: null,
   saved: null,
   available: false,
+  savedDocs: [],
 
   async recover() {
     const { offer } = get()
@@ -58,7 +73,28 @@ export const useAutosave = create<AutosaveState>((set, get) => ({
   discard() {
     const { key } = get()
     set({ offer: null })
-    if (key) void removeRecord(key)
+    if (key) void removeRecord(key).then(() => get().refreshSaved())
+  },
+
+  async refreshSaved() {
+    set({ savedDocs: await listSaved(Date.now()) })
+  },
+
+  async continueSaved(key) {
+    autoRecoverKey = key
+    const saved = get().savedDocs.find((d) => d.key === key)
+    const bytes = saved?.hasCopy ? await loadCopy(key) : null
+    if (!saved || !bytes) return false
+    const file = new File([bytes as BlobPart], saved.record.name || 'documento.pdf', {
+      type: 'application/pdf',
+    })
+    await useDocument.getState().openFile(file)
+    return true
+  },
+
+  async discardSaved(key) {
+    await removeRecord(key)
+    await get().refreshSaved()
   },
 }))
 
@@ -67,16 +103,19 @@ async function onDocumentReady(original: Uint8Array) {
   const [key, available] = await Promise.all([fileKey(original), autosaveAvailable()])
   // Mientras se calculaba la huella pudo abrirse otro archivo.
   if (useDocument.getState().original !== original) return
-  await sweepExpired(Date.now())
   const record = await loadRecord(key)
   if (useDocument.getState().original !== original) return
   const offer = record && record.edits.length > 0 ? record : null
+  const continuing = offer !== null && autoRecoverKey === key
+  autoRecoverKey = null
   useAutosave.setState({
     key,
     available,
     offer,
     saved: offer ? null : useEdits.getState().history.present,
   })
+  // Se tocó «Continuar»: ya se dijo que sí, no se vuelve a preguntar.
+  if (continuing) await useAutosave.getState().recover()
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -96,8 +135,10 @@ async function flush() {
   if (present.size === 0 || done) {
     await removeRecord(key)
   } else {
-    const name = useDocument.getState().fileName ?? ''
-    if (!(await saveRecord(key, toRecord(present, name, Date.now())))) return
+    const { fileName, original } = useDocument.getState()
+    const record = toRecord(present, fileName ?? '', Date.now())
+    // La copia del PDF se guarda una vez, con el primer cambio.
+    if (!(await saveRecord(key, record, original ?? undefined))) return
   }
   // Solo si mientras tanto no se abrió otro PDF.
   if (useAutosave.getState().key === key) useAutosave.setState({ saved: present })
@@ -126,7 +167,11 @@ export function startAutosave() {
       const { key, offer, saved } = useAutosave.getState()
       const last = prev.history.present
       if (key && !offer && last.size > 0 && last !== saved)
-        void saveRecord(key, toRecord(last, useDocument.getState().fileName ?? '', Date.now()))
+        void saveRecord(
+          key,
+          toRecord(last, useDocument.getState().fileName ?? '', Date.now()),
+          useDocument.getState().original ?? undefined,
+        )
       useAutosave.setState({ key: null, offer: null, saved: null })
       return
     }

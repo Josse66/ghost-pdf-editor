@@ -82,7 +82,9 @@ export const EditLayer = memo(function EditLayer({
       const cached = colorCache.current.get(block.id)
       if (cached) return cached
       const canvas = canvasRef.current
-      if (!canvas || canvas.width === 0) return null
+      // Solo con la lámina ya pintada: un canvas a medio dibujar da negro (p. ej. al continuar un
+      // PDF guardado, los cambios llegan antes que el render).
+      if (!canvas || canvas.width === 0 || !canvas.dataset.rendered) return null
       const colors = readColors(canvas, block, info.width * scale, matrix)
       colorCache.current.set(block.id, colors)
       return colors
@@ -197,7 +199,8 @@ function BlockSlot({
     const attempt = () => {
       const found = readColors(block)
       if (found) setSampled(found)
-      else if (++tries < 90) frame = requestAnimationFrame(attempt)
+      // Hasta ~10 s: una página pesada en un celular tarda en pintarse.
+      else if (++tries < 600) frame = requestAnimationFrame(attempt)
     }
     attempt()
     return () => cancelAnimationFrame(frame)

@@ -373,6 +373,45 @@ test('tras recargar la página, los cambios se recuperan o se descartan', async 
   await expect(page.getByText('Tienes cambios sin exportar')).toBeHidden()
 })
 
+// Sin abrir nada, la pantalla de inicio ofrece continuar: abre la copia guardada del PDF con sus
+// cambios, sin volver a preguntar.
+test('desde el inicio, Continuar abre el PDF guardado con sus cambios', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  await page.goto('/')
+  await openPdf(page, 'test-fixtures/generated/cv-calibri.pdf')
+  await editJobTitle(page)
+  await expect.poll(() => savedCount(page)).toBe(1)
+  await page.reload()
+
+  const saved = page.getByRole('region', { name: 'Tienes cambios sin exportar' })
+  await expect(saved).toContainText('cv-calibri.pdf')
+  await expect(saved).toContainText('1 cambio')
+  await saved.getByRole('button', { name: 'Continuar' }).click()
+
+  const changes = page.getByRole('complementary').last()
+  await expect(changes).toContainText('Sr. Ingeniero de Software')
+  await expect(changes).not.toContainText('Tienes cambios sin exportar')
+  // El parche que tapa el texto viejo lleva el color del fondo (blanco), nunca negro: los cambios
+  // llegan antes que el render y el color se lee hasta que la lámina está pintada.
+  const figure = page.getByRole('figure', { name: 'Página 1', exact: true })
+  await expect
+    .poll(() =>
+      figure.evaluate((el) =>
+        // Sin tipos del DOM en las pruebas: lo mínimo que se lee de cada parche.
+        [
+          ...(el.querySelectorAll('div[aria-hidden]') as unknown as {
+            style: { background: string }
+          }[]),
+        ]
+          .map((d) => d.style.background)
+          .filter(Boolean),
+      ),
+    )
+    .toEqual(['rgb(255, 255, 255)'])
+})
+
 // Al editar sobre un degradado, en pantalla se ve el fondo real (sin el texto viejo), no un parche
 // de un solo color; sobre fondo liso se queda el parche, que es instantáneo.
 test('sobre un degradado, el editor muestra el fondo real en lugar de un parche', async ({

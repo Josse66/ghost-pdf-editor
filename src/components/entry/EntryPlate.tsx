@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import type { MessageKey } from '@/i18n/messages'
 import { useDocument, type OpenError } from '@/store/document'
+import { SavedList } from './SavedList'
 
 const ERROR_TEXT: Record<OpenError, MessageKey> = {
   empty: 'errorEmpty',
@@ -45,6 +46,8 @@ export function EntryPlate({ dragging }: { dragging: boolean }) {
             <Loading name={fileName ?? ''} read={progress.read} total={progress.total} />
           ) : (
             <>
+              {/* Lo que quedó a medias va primero: lo más probable es que se quiera seguir ahí. */}
+              <SavedList />
               {status === 'error' && error && (
                 <div role="alert">
                   {/* El nombre tachado es una entrada corregida: va en la serif de los cambios. */}

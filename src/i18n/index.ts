@@ -33,6 +33,27 @@ export function useFormatNumber(): (n: number) => string {
   return (n) => numberFormats[lang].format(n)
 }
 
+const dateFormats = {
+  es: new Intl.DateTimeFormat('es-MX', {
+    day: 'numeric',
+    month: 'long',
+    hour: 'numeric',
+    minute: '2-digit',
+  }),
+  en: new Intl.DateTimeFormat('en-US', {
+    day: 'numeric',
+    month: 'long',
+    hour: 'numeric',
+    minute: '2-digit',
+  }),
+}
+
+/** Fecha y hora cortas en el idioma de la app («8 de diciembre, 8:55 a.m.»). */
+export function useFormatDate(): (ms: number) => string {
+  const lang = useLang((s) => s.lang)
+  return (ms) => dateFormats[lang].format(ms)
+}
+
 export function useT(): Translate {
   const lang = useLang((s) => s.lang)
   return (key, vars) => translate(lang, key, vars)

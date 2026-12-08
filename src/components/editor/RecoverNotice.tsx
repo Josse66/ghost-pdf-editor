@@ -1,23 +1,8 @@
 import type { CSSProperties } from 'react'
 import { Button } from '@/components/ui/button'
-import { useLang, useT } from '@/i18n'
+import { useFormatDate, useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { useAutosave } from '@/store/autosave'
-
-const dateFormats = {
-  es: new Intl.DateTimeFormat('es-MX', {
-    day: 'numeric',
-    month: 'long',
-    hour: 'numeric',
-    minute: '2-digit',
-  }),
-  en: new Intl.DateTimeFormat('en-US', {
-    day: 'numeric',
-    month: 'long',
-    hour: 'numeric',
-    minute: '2-digit',
-  }),
-}
 
 /**
  * Cambios de una sesión anterior de este mismo PDF, guardados en el dispositivo. No es un aviso de
@@ -25,13 +10,13 @@ const dateFormats = {
  */
 export function RecoverNotice({ className, style }: { className?: string; style?: CSSProperties }) {
   const t = useT()
-  const lang = useLang((s) => s.lang)
+  const formatDate = useFormatDate()
   const offer = useAutosave((s) => s.offer)
   const recover = useAutosave((s) => s.recover)
   const discard = useAutosave((s) => s.discard)
   if (!offer) return null
   const n = offer.edits.length
-  const when = dateFormats[lang].format(offer.savedAt)
+  const when = formatDate(offer.savedAt)
 
   return (
     <div role="status" className={cn('border-ink-10 border-b pb-4', className)} style={style}>
