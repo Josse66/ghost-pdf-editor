@@ -58,6 +58,11 @@ export const messages = {
     changesHintMouse:
       'Doble clic en un texto del PDF para reescribirlo. Enter confirma, Esc cancela.',
     changesHintTouch: 'Toca un texto del PDF y vuelve a tocarlo para reescribirlo.',
+    recoverTitle: 'Tienes cambios sin exportar',
+    recoverBodyOne: 'Quedó guardado 1 cambio de este PDF ({when}).',
+    recoverBodyMany: 'Quedaron guardados {n} cambios de este PDF ({when}).',
+    recover: 'Recuperar',
+    recoverDiscard: 'Descartar',
     rotatedNoEdit: 'La edición en páginas rotadas llega más adelante.',
     changesEmpty: 'Los cambios que hagas aparecerán aquí, tachados y reemplazados.',
     zoomIn: 'Acercar',
@@ -146,6 +151,11 @@ export const messages = {
     changesHintMouse:
       'Double-click any text in the PDF to rewrite it. Enter confirms, Esc cancels.',
     changesHintTouch: 'Tap any text in the PDF, then tap it again to rewrite it.',
+    recoverTitle: 'You have changes you haven’t exported',
+    recoverBodyOne: '1 change to this PDF was saved ({when}).',
+    recoverBodyMany: '{n} changes to this PDF were saved ({when}).',
+    recover: 'Recover',
+    recoverDiscard: 'Discard',
     rotatedNoEdit: 'Editing rotated pages comes later.',
     changesEmpty: 'Your changes will appear here, struck out and replaced.',
     zoomIn: 'Zoom in',

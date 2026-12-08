@@ -6,6 +6,7 @@ import { useEdits } from '@/store/edits'
 import { ChangesList } from './ChangesPanel'
 import { DebugSelect } from '@/components/viewer/DebugSelect'
 import { ExportNotice } from './ExportNotice'
+import { RecoverNotice } from './RecoverNotice'
 
 /**
  * Sin columna derecha (celular y tablet), los cambios viven en una hoja que sube desde abajo.
@@ -45,6 +46,7 @@ export function ChangesSheet() {
             </Button>
           </div>
           <div className="overflow-y-auto overscroll-contain px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
+            <RecoverNotice className="mb-5" />
             <ExportNotice className="mb-5" />
             <ChangesList onNavigate={close} />
             {/* Revisión de cajas: herramienta de consulta, al fondo de la hoja y no sobre la lámina. */}

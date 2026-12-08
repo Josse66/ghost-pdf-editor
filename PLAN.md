@@ -178,7 +178,7 @@ Objetivo: eliminar incertidumbre antes de construir.
 - [x] Store de ediciones + undo/redo (Ctrl+Z / Ctrl+Y). *(`core/edits/history`, inmutable; Restaurar por bloque.)*
 - [x] Indicador visual de bloques editados. *(Marca bermellón al margen; subrayado bermellón si el texto ya no cabe; entradas «tachado → nuevo» en Cambios.)*
 - [x] Soporte táctil (celular). *(Dos toques para editar; editor a ≥16px escalado para que iOS no haga zoom; teclado no tapa el editor; hoja de Cambios; dvh, zonas seguras, sin destello al tocar. **Falta probar en un iPhone real.**)*
-- [ ] Autoguardado del log de ediciones en OPFS (recomendado por la investigación; pendiente).
+- [x] Autoguardado del log de ediciones en OPFS. *(Por huella SHA-256 del archivo; al reabrir el mismo PDF se ofrece «Recuperar» o «Descartar»; se borra al exportar o a los 30 días; si no hay OPFS usa localStorage. Abrir otro PDF ya no pregunta: lo del anterior queda guardado. `src/core/edits/autosave.ts` + `src/store/autosave.ts`.)*
 - [ ] Orden de lectura por columnas para navegar bloques con Tab (pendiente desde la Fase 2).
 - 🧰 **Skills:** `emil-design-eng` (la capa de edición ES la experiencia: hover, foco, selección, feedback al editar). `prototype` para probar 2–3 variantes del overlay de edición y elegir. `mobile-native` para el soporte táctil (zoom en inputs, long-press, tap highlight). `apple-design` si haces pinch-zoom / gestos.
 - **Entregable:** puedes editar varios bloques y ver el resultado en pantalla.

@@ -26,6 +26,8 @@ interface EditsState {
   undo: () => void
   redo: () => void
   registerBlocks: (blocks: readonly TextBlock[]) => void
+  /** Trae de vuelta cambios autoguardados como un solo paso (deshacer los quita todos). */
+  restore: (edits: readonly BlockEdit[]) => void
   reset: () => void
 }
 
@@ -49,6 +51,17 @@ export const useEdits = create<EditsState>((set, get) => ({
     const next = new Map(known)
     for (const block of blocks) next.set(block.id, block)
     set({ blocks: next })
+  },
+
+  restore: (edits) => {
+    if (edits.length === 0) return
+    const { history } = get()
+    const present = new Map(history.present)
+    for (const edit of edits) present.set(edit.blockId, edit)
+    set({
+      history: { past: [...history.past, history.present], present, future: [] },
+      editing: null,
+    })
   },
 
   reset: () => set({ history: emptyHistory, selected: null, editing: null, blocks: new Map() }),

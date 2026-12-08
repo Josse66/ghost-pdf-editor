@@ -5,6 +5,7 @@ import { fitScale } from '@/lib/zoom'
 import { selectScale, useDocument } from '@/store/document'
 import { EditHint } from '@/components/editor/EditHint'
 import { ExportNotice } from '@/components/editor/ExportNotice'
+import { RecoverNotice } from '@/components/editor/RecoverNotice'
 import { Page } from './Page'
 
 /** Aire que se reserva a los lados de la lámina para que su sombra larga quepa al ajustar. */
@@ -115,6 +116,7 @@ export function PageList({ doc }: { doc: LoadedDocument }) {
         {/* Sin columna derecha, la pista de edición y el resultado de exportar van arriba de las
             láminas, pegados al borde izquierdo visible aunque se recorra una lámina con zoom. */}
         <div className="sticky left-3 sm:left-6 lg:hidden" style={{ width: viewWidth }}>
+          <RecoverNotice className="mb-4" />
           <EditHint className="mb-4" />
           <ExportNotice touch className="mb-4" />
         </div>

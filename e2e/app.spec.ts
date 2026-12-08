@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test('sin documento muestra la lámina para soltar el PDF', async ({ page }) => {
   await page.goto('/')
@@ -199,6 +199,8 @@ test('exporta el PDF editado y el texto viejo ya no se puede extraer', async ({
   await expect(page.getByRole('complementary').last()).toContainText(
     'Se descargó cv-calibri-editado.pdf.',
   )
+  // Los cambios ya están en el archivo descargado: el autoguardado se borra.
+  await expect.poll(() => savedCount(page)).toBe(0)
 
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const bytes = new Uint8Array(await readFile(await file.path()))
@@ -285,29 +287,90 @@ test('en celular la pista de edición está a la vista hasta el primer cambio', 
   await expect(hint).toBeHidden()
 })
 
-// Crítica de Impeccable (P1): abrir otro PDF con cambios sin exportar pregunta antes de perderlos.
-test('abrir otro PDF con cambios sin exportar pregunta antes', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'chromium', 'una vez')
-  await page.goto('/')
-  let chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Elegir PDF' }).click()
-  await (await chooser).setFiles('test-fixtures/generated/cv-calibri.pdf')
+// Autoguardado: abrir otro PDF ya no pregunta (los cambios quedan guardados en el dispositivo)
+// y, al volver a abrir el mismo archivo, se ofrecen para recuperarlos.
+async function openPdf(page: Page, path: string, button = 'Elegir PDF') {
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: button }).click()
+  await (await chooser).setFiles(path)
+}
+
+/** Cuántos PDFs tienen cambios guardados en el almacenamiento privado del navegador (OPFS). */
+function savedCount(page: Page): Promise<number> {
+  // Las pruebas se tipan sin el DOM: lo mínimo de OPFS que se usa aquí.
+  interface Dir {
+    getDirectoryHandle(name: string, options: { create: boolean }): Promise<Dir>
+    keys(): AsyncIterable<string>
+  }
+  return page.evaluate(async () => {
+    const { storage } = navigator as unknown as { storage: { getDirectory(): Promise<Dir> } }
+    const dir = await (
+      await storage.getDirectory()
+    ).getDirectoryHandle('autosave', {
+      create: true,
+    })
+    let n = 0
+    for await (const name of dir.keys()) if (name.endsWith('.json')) n++
+    return n
+  })
+}
+
+async function editJobTitle(page: Page) {
   await page.getByRole('button', { name: /^Editar: Ingeniero de Software/ }).dblclick()
   await page.keyboard.press('Control+Home')
   await page.keyboard.type('Sr. ')
   await page.keyboard.press('Enter')
+}
 
-  let asked = ''
-  page.once('dialog', (dialog) => {
-    asked = dialog.message()
+test('abrir otro PDF guarda los cambios y se ofrecen al volver al primero', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  let asked = false
+  page.on('dialog', (dialog) => {
+    asked = true
     void dialog.dismiss()
   })
-  chooser = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Abrir' }).click()
-  await (await chooser).setFiles('test-fixtures/generated/factura-color.pdf')
-  await expect.poll(() => asked).toContain('1 cambio sin exportar')
-  // Se canceló: el documento y su cambio siguen ahí.
-  await expect(page.getByRole('complementary').last()).toContainText('Sr. Ingeniero de Software')
+  await page.goto('/')
+  await openPdf(page, 'test-fixtures/generated/cv-calibri.pdf')
+  await editJobTitle(page)
+  await openPdf(page, 'test-fixtures/generated/factura-color.pdf', 'Abrir')
+  await expect(page.getByRole('figure', { name: 'Página 1', exact: true })).toBeVisible()
+  // La factura no tiene nada guardado.
+  await expect(page.getByText('Tienes cambios sin exportar')).toBeHidden()
+
+  await openPdf(page, 'test-fixtures/generated/cv-calibri.pdf', 'Abrir')
+  const changes = page.getByRole('complementary').last()
+  await expect(changes).toContainText('Quedó guardado 1 cambio de este PDF')
+  await changes.getByRole('button', { name: 'Recuperar' }).click()
+  await expect(changes).toContainText('Sr. Ingeniero de Software')
+  await expect(changes).not.toContainText('Tienes cambios sin exportar')
+  expect(asked).toBe(false)
+})
+
+test('tras recargar la página, los cambios se recuperan o se descartan', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'una vez')
+  await page.goto('/')
+  await openPdf(page, 'test-fixtures/generated/cv-calibri.pdf')
+  await editJobTitle(page)
+  // Ya guardado en el dispositivo: recargar no pide confirmación.
+  await expect.poll(() => savedCount(page)).toBe(1)
+  await page.reload()
+
+  await openPdf(page, 'test-fixtures/generated/cv-calibri.pdf')
+  const changes = page.getByRole('complementary').last()
+  await expect(changes).toContainText('Tienes cambios sin exportar')
+  await changes.getByRole('button', { name: 'Descartar' }).click()
+  await expect(changes).not.toContainText('Tienes cambios sin exportar')
+
+  // Descartado de verdad: al recargar y reabrir ya no se ofrece.
+  await page.reload()
+  await openPdf(page, 'test-fixtures/generated/cv-calibri.pdf')
+  await expect(page.getByRole('figure', { name: 'Página 1', exact: true })).toBeVisible()
+  expect(await savedCount(page)).toBe(0)
+  await expect(page.getByText('Tienes cambios sin exportar')).toBeHidden()
 })
 
 // Al editar sobre un degradado, en pantalla se ve el fondo real (sin el texto viejo), no un parche

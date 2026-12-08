@@ -13,6 +13,7 @@ import { useDocument } from '@/store/document'
 import { useEdits } from '@/store/edits'
 import { useCurrentExport, warningsFor, type ExportWarning } from '@/store/export'
 import { ExportNotice } from './ExportNotice'
+import { RecoverNotice } from './RecoverNotice'
 
 /** Columna derecha (escritorio): los cambios asentados como entradas de diccionario. */
 export function ChangesPanel() {
@@ -32,6 +33,7 @@ export function ChangesPanel() {
             <p className="text-ink-8 mt-1 text-[15px] leading-relaxed">{t('noTextPage')}</p>
           </div>
         )}
+        <RecoverNotice className="mb-6" />
         <ExportNotice className="mb-6" />
         <ChangesList />
         <p className="tabular text-muted-foreground mt-6 text-xs">
